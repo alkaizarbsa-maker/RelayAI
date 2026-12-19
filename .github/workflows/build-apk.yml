@@ -16,7 +16,82 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
       - name: Locate and unpack Android project
-        run: python3 .github/prepare-relay-project.py
+        run: |
+          python3 - <<'PY'
+          from io import BytesIO
+          from pathlib import Path, PurePosixPath
+          import shutil
+          from zipfile import BadZipFile, ZipFile
+          
+          REQUIRED = {'app/build.gradle', 'app/src/main/AndroidManifest.xml', 'relay-signing.p12'}
+          DEST = Path('project')
+          
+          
+          def project_prefix(archive):
+              names = set(archive.namelist())
+              for name in sorted(names):
+                  path = PurePosixPath(name)
+                  if path.name not in {'settings.gradle', 'settings.gradle.kts'}:
+                      continue
+                  prefix = name.rpartition('/')[0]
+                  prefix = prefix + '/' if prefix else ''
+                  if all(prefix + member in names for member in REQUIRED):
+                      return prefix
+              return None
+          
+          
+          def candidates():
+              for path in sorted(Path('.').rglob('*')):
+                  if not path.is_file() or path.suffix.lower() != '.zip' or '.git' in path.parts or DEST in path.parents:
+                      continue
+                  try:
+                      with ZipFile(path) as outer:
+                          prefix = project_prefix(outer)
+                          if prefix is not None:
+                              yield str(path), path, prefix
+                              continue
+                          for name in outer.namelist():
+                              if not name.lower().endswith('.zip'):
+                                  continue
+                              data = outer.read(name)
+                              try:
+                                  with ZipFile(BytesIO(data)) as inner:
+                                      prefix = project_prefix(inner)
+                                      if prefix is not None:
+                                          yield f'{path} → {name}', data, prefix
+                              except BadZipFile:
+                                  continue
+                  except BadZipFile:
+                      continue
+          
+          
+          def prepare():
+              matches = list(candidates())
+              if not matches:
+                  raise SystemExit('No Android source ZIP found. Commit the original Android source ZIP (with Gradle files and the existing signing keystore). Its filename does not matter. The Ollama update ZIP alone is not the Android source project.')
+              if len(matches) > 1:
+                  raise SystemExit('More than one Android source ZIP found. Keep one to avoid choosing the wrong signing key: ' + ', '.join(match[0] for match in matches))
+              label, source, prefix = matches[0]
+              print(f'Using Android project from {label}')
+              if DEST.exists():
+                  shutil.rmtree(DEST)
+              with ZipFile(source if isinstance(source, Path) else BytesIO(source)) as archive:
+                  for item in archive.infolist():
+                      if item.is_dir() or not item.filename.startswith(prefix):
+                          continue
+                      relative = PurePosixPath(item.filename[len(prefix):])
+                      if relative.is_absolute() or '..' in relative.parts:
+                          raise SystemExit(f'Invalid ZIP member path: {item.filename}')
+                      target = DEST.joinpath(*relative.parts)
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      with archive.open(item) as reader, target.open('wb') as writer:
+                          shutil.copyfileobj(reader, writer)
+              shutil.copytree('relay-ollama-update', DEST, dirs_exist_ok=True)
+          
+          
+          if __name__ == '__main__':
+              prepare()
+          PY
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
