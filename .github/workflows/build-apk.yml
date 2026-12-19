@@ -1,0 +1,38 @@
+name: Build Relay Studio APK
+
+# Builds the signed release APK from the bundled project zip, the same way
+# LitReader's workflow does. Every build carries the one committed signing
+# key (relay-signing.p12 inside the project), so each APK installs over the
+# previous one as a tap-to-update.
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Unpack project
+        run: |
+          ZIP="$(ls -t relay-studio-android-*.zip | head -n 1)"
+          if [ -z "$ZIP" ]; then echo "No relay-studio-android zip found in repo root"; exit 1; fi
+          echo "Unpacking $ZIP"
+          rm -rf project
+          unzip -o "$ZIP" -d project
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+      - name: Build release APK
+        run: gradle -p project :app:assembleRelease --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-studio-apk
+          path: project/app/build/outputs/apk/release/app-release.apk
