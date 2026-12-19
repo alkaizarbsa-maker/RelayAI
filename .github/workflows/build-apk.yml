@@ -68,7 +68,7 @@ jobs:
           def prepare():
               matches = list(candidates())
               if not matches:
-                  raise SystemExit('No Android source ZIP found. Commit the original Android source ZIP (with Gradle files and the existing signing keystore). Its filename does not matter. The Ollama update ZIP alone is not the Android source project.')
+                  raise SystemExit('No Android source ZIP found. Commit the original Android source ZIP (with Gradle files and the existing signing keystore). Its filename does not matter. Upload relay-studio-android-ollama-complete.zip without extracting it.')
               if len(matches) > 1:
                   raise SystemExit('More than one Android source ZIP found. Keep one to avoid choosing the wrong signing key: ' + ', '.join(match[0] for match in matches))
               label, source, prefix = matches[0]
@@ -86,9 +86,11 @@ jobs:
                       target.parent.mkdir(parents=True, exist_ok=True)
                       with archive.open(item) as reader, target.open('wb') as writer:
                           shutil.copyfileobj(reader, writer)
-              shutil.copytree('relay-ollama-update', DEST, dirs_exist_ok=True)
-          
-          
+              if not (DEST / '.relay-ollama-included').is_file():
+                  raise SystemExit('This source ZIP does not include Ollama. Replace it with relay-studio-android-ollama-complete.zip from the chat.')
+              print('Ollama update already included in source ZIP')
+
+
           if __name__ == '__main__':
               prepare()
           PY
